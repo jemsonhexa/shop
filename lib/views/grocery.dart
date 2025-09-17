@@ -18,71 +18,58 @@ class _GroceryScreenState extends State<GroceryScreen> {
   List<GroceryItem> groceryItems = [];
   bool isLoading = true;
   String? error;
+  late Future<List<GroceryItem>> loadedItems;
 
   @override
   void initState() {
     super.initState();
-    loadItem();
+    loadedItems = loadItem();
   }
 
   //to fetch from db
-  void loadItem() async {
+  Future<List<GroceryItem>> loadItem() async {
     final url = Uri.https(
       "flutter1-3b7ce-default-rtdb.firebaseio.com",
       "shoplist.json",
     );
 
-    try {
-      final res = await http.get(url);
+    final res = await http.get(url);
 
-      // Check for bad status codes
-      if (res.statusCode >= 400) {
-        setState(() {
-          error = "Sorry, an error occurred. Please try again.";
-          isLoading = false;
-        });
-        return;
-      }
-
-      // Firebase returns "null" if no data
-      if (res.body == "null") {
-        setState(() {
-          isLoading = false;
-          groceryItems = [];
-        });
-        return;
-      }
-
-      final Map<String, dynamic> mapdata = json.decode(res.body);
-
-      final List<GroceryItem> listdata = [];
-      for (final entry in mapdata.entries) {
-        final category = categories.entries
-            .firstWhere(
-              (cateItem) => cateItem.value.id == entry.value['category'],
-            )
-            .value;
-
-        listdata.add(
-          GroceryItem(
-            id: entry.key, // Firebase auto ID
-            name: entry.value['name'],
-            quantity: entry.value['quantity'],
-            category: category,
-          ),
-        );
-      }
-
-      setState(() {
-        groceryItems = listdata;
-        isLoading = false;
-      });
-    } catch (err) {
-      setState(() {
-        error = "Something went wrong. Please try again later.";
-        isLoading = false;
-      });
+    // Check for bad status codes
+    if (res.statusCode >= 400) {
+      throw Exception('Failed to fetch');
     }
+
+    // Firebase returns "null" if no data
+    if (res.body == "null") {
+      setState(() {
+        isLoading = false;
+        groceryItems = [];
+      });
+      return [];
+    }
+
+    final Map<String, dynamic> mapdata = json.decode(res.body);
+
+    final List<GroceryItem> listdata = [];
+    for (final entry in mapdata.entries) {
+      final category = categories.entries
+          .firstWhere(
+            (cateItem) => cateItem.value.id == entry.value['category'],
+          )
+          .value;
+
+      listdata.add(
+        GroceryItem(
+          id: entry.key, // Firebase auto ID
+          name: entry.value['name'],
+          quantity: entry.value['quantity'],
+          category: category,
+        ),
+      );
+    }
+
+    return listdata;
   }
 
   void addItem() async {
@@ -122,41 +109,45 @@ class _GroceryScreenState extends State<GroceryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Widget content = Center(child: Text("No Items"));
-    if (isLoading) {
-      content = Center(child: CircularProgressIndicator());
-    }
-
-    if (groceryItems.isNotEmpty) {
-      content = ListView.builder(
-        itemCount: groceryItems.length,
-        itemBuilder: (context, index) => Dismissible(
-          onDismissed: (direction) {
-            remove(groceryItems[index]);
-          },
-          key: ValueKey(groceryItems[index].id),
-          child: ListTile(
-            title: Text(groceryItems[index].name),
-            leading: Container(
-              width: 10,
-              height: 10,
-              color: groceryItems[index].category.color,
-            ),
-            trailing: Text(groceryItems[index].quantity.toString()),
-          ),
-        ),
-      );
-    }
-    if (error != null) {
-      content = Center(child: Text(error!));
-    }
     return Scaffold(
       appBar: AppBar(
         title: Text("Your Groceries"),
         centerTitle: false,
         actions: [IconButton(onPressed: addItem, icon: Icon(Icons.add))],
       ),
-      body: content,
+      body: FutureBuilder(
+        future: loadedItems,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Center(child: CircularProgressIndicator());
+          }
+          //if it have error
+          if (snapshot.hasError) {
+            return Center(child: Text(snapshot.error.toString()));
+          }
+          if (snapshot.data!.isEmpty) {
+            return Center(child: Text("No Items"));
+          }
+          return ListView.builder(
+            itemCount: snapshot.data!.length,
+            itemBuilder: (context, index) => Dismissible(
+              onDismissed: (direction) {
+                remove(snapshot.data![index]);
+              },
+              key: ValueKey(snapshot.data![index].id),
+              child: ListTile(
+                title: Text(snapshot.data![index].name),
+                leading: Container(
+                  width: 10,
+                  height: 10,
+                  color: snapshot.data![index].category.color,
+                ),
+                trailing: Text(snapshot.data![index].quantity.toString()),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
