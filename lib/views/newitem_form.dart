@@ -16,12 +16,17 @@ class NewitemFormScreen extends StatefulWidget {
 class _NewitemFormScreenState extends State<NewitemFormScreen> {
   final formKey = GlobalKey<FormState>();
   var enterName = '';
-  var enterQuantity = '';
-  var enterCategory = categories[Categories.vegetables];
+  var enterQuantity = 1;
+  var enterCategory = categories[Categories.vegetables]!;
+  bool isSending = false;
 
   Future<void> save() async {
     if (formKey.currentState!.validate()) {
       formKey.currentState!.save();
+      //set true for isSending because now we r sending data
+      setState(() {
+        isSending = true;
+      });
       final url = Uri.https(
         "flutter1-3b7ce-default-rtdb.firebaseio.com",
         "shoplist.json",
@@ -30,25 +35,26 @@ class _NewitemFormScreenState extends State<NewitemFormScreen> {
         url,
         headers: {"Content-Type": "application/json"},
         body: json.encode({
-          "id": DateTime.now().toString(),
           "name": enterName,
-          "quantity": int.parse(enterQuantity),
-          "category": enterCategory?.id,
+          "quantity": int.parse(enterQuantity.toString()),
+          "category": enterCategory.id,
         }),
       );
-      print(res.body);
-      print(res.statusCode);
+      // print(res.body);
+      // print(res.statusCode);
+      //decode the respomse body
+      final Map<String, dynamic> resData = json.decode(res.body);
 
+      //once we  add a item we pop with data so that grocery
       if (!mounted) return;
-      Navigator.of(context).pop();
-      // Navigator.of(context).pop(
-      //   GroceryItem(
-      //     id: DateTime.now().toString(),
-      //     name: enterName,
-      //     quantity: int.parse(enterQuantity),
-      //     category: enterCategory!,
-      //   ),
-      // );
+      Navigator.of(context).pop(
+        GroceryItem(
+          id: resData['name'],
+          name: enterName,
+          quantity: int.parse(enterQuantity.toString()),
+          category: enterCategory,
+        ),
+      );
     }
   }
 
@@ -105,7 +111,7 @@ class _NewitemFormScreenState extends State<NewitemFormScreen> {
                         return null;
                       },
                       onSaved: (newValue) {
-                        enterQuantity = newValue!;
+                        enterQuantity = int.parse(newValue!);
                       },
                     ),
                   ),
@@ -133,7 +139,7 @@ class _NewitemFormScreenState extends State<NewitemFormScreen> {
                       ],
                       onChanged: (value) {
                         setState(() {
-                          enterCategory = value;
+                          enterCategory = value!;
                         });
                       },
                     ),
@@ -145,12 +151,24 @@ class _NewitemFormScreenState extends State<NewitemFormScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () {
-                      formKey.currentState!.reset();
-                    },
+                    //turn off btn if sneding req
+                    onPressed: isSending
+                        ? null
+                        : () {
+                            formKey.currentState!.reset();
+                          },
                     child: Text("Reset"),
                   ),
-                  ElevatedButton(onPressed: save, child: Text("Submit")),
+                  ElevatedButton(
+                    onPressed: isSending ? null : save,
+                    child: isSending
+                        ? SizedBox(
+                            height: 10,
+                            width: 10,
+                            child: CircularProgressIndicator(),
+                          )
+                        : Text("Submit"),
+                  ),
                 ],
               ),
             ],

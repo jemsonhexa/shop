@@ -16,6 +16,8 @@ class GroceryScreen extends StatefulWidget {
 
 class _GroceryScreenState extends State<GroceryScreen> {
   List<GroceryItem> groceryItems = [];
+  bool isLoading = true;
+  String? error;
 
   @override
   void initState() {
@@ -30,29 +32,55 @@ class _GroceryScreenState extends State<GroceryScreen> {
       "shoplist.json",
     );
 
-    final res = await http.get(url);
-    print(res.body);
-    final Map<String, dynamic> mapdata = json.decode(res.body);
-    //we need to store the data in db to a list of grocry item model
-    final List<GroceryItem> listdata = [];
-    for (final list in mapdata.entries) {
-      final category = categories.entries
-          .firstWhere((cateItem) => cateItem.value.id == list.value['category'])
-          .value; //where are looping through all the entries in category map and
-      // checks every value if value has
-      //title same as category we recieve from backend
-      listdata.add(
-        //ading data into a model we created
-        GroceryItem(
-          id: list.key, //id generaed from firebase automatically
-          name: list.value['name'],
-          quantity: list.value['quantity'],
-          category:
-              category, //here category is fetched from the data we added in db
-        ),
-      );
+    try {
+      final res = await http.get(url);
+
+      // Check for bad status codes
+      if (res.statusCode >= 400) {
+        setState(() {
+          error = "Sorry, an error occurred. Please try again.";
+          isLoading = false;
+        });
+        return;
+      }
+
+      // Firebase returns "null" if no data
+      if (res.body == "null") {
+        setState(() {
+          isLoading = false;
+          groceryItems = [];
+        });
+        return;
+      }
+
+      final Map<String, dynamic> mapdata = json.decode(res.body);
+
+      final List<GroceryItem> listdata = [];
+      for (final entry in mapdata.entries) {
+        final category = categories.entries
+            .firstWhere(
+              (cateItem) => cateItem.value.id == entry.value['category'],
+            )
+            .value;
+
+        listdata.add(
+          GroceryItem(
+            id: entry.key, // Firebase auto ID
+            name: entry.value['name'],
+            quantity: entry.value['quantity'],
+            category: category,
+          ),
+        );
+      }
+
       setState(() {
         groceryItems = listdata;
+        isLoading = false;
+      });
+    } catch (err) {
+      setState(() {
+        error = "Something went wrong. Please try again later.";
+        isLoading = false;
       });
     }
   }
@@ -62,17 +90,43 @@ class _GroceryScreenState extends State<GroceryScreen> {
       context,
       MaterialPageRoute(builder: (ctx) => NewitemFormScreen()),
     );
+
+    if (newItem == null) {
+      return;
+    }
+    //the item return while poping in new data form is added to list so that we dont neeed to send req again to get newly added item
+    setState(() {
+      groceryItems.add(newItem);
+    });
   }
 
-  void remove(GroceryItem item) {
+  void remove(GroceryItem item) async {
+    final index = groceryItems.indexOf(item);
     setState(() {
       groceryItems.remove(item);
     });
+    //delete url
+    final url = Uri.https(
+      "flutter1-3b7ce-default-rtdb.firebaseio.com",
+      "shoplist/${item.id}.json",
+    );
+
+    //here dont need to await because item can be delete in bg
+    final res = await http.delete(url);
+    if (res.statusCode >= 400) {
+      setState(() {
+        groceryItems.insert(index, item);
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     Widget content = Center(child: Text("No Items"));
+    if (isLoading) {
+      content = Center(child: CircularProgressIndicator());
+    }
+
     if (groceryItems.isNotEmpty) {
       content = ListView.builder(
         itemCount: groceryItems.length,
@@ -92,6 +146,9 @@ class _GroceryScreenState extends State<GroceryScreen> {
           ),
         ),
       );
+    }
+    if (error != null) {
+      content = Center(child: Text(error!));
     }
     return Scaffold(
       appBar: AppBar(
